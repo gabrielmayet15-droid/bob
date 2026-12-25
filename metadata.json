@@ -1,0 +1,6 @@
+{
+  "name": "Bob",
+  "description": "Your errand & pantry brain. One calm daily loop for what's in your kitchen and what needs doing outside the house.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

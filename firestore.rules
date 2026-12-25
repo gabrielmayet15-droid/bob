@@ -1,0 +1,446 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['Produce', 'Bakery', 'Meat & Fish', 'Dairy', 'Pantry', 'Frozen', 'Household', 'Other'];
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'provider', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'provider', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data, workspaceId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'primaryMemberName',
+          'partnerMemberName',
+          'activeMemberId',
+          'theme',
+          'suggestionDismissed',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'primaryMemberName',
+          'partnerMemberName',
+          'activeMemberId',
+          'theme',
+          'suggestionDismissed',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        workspaceId == request.auth.uid &&
+        data.primaryMemberName is string && data.primaryMemberName.size() >= 1 && data.primaryMemberName.size() <= 60 &&
+        data.partnerMemberName is string && data.partnerMemberName.size() >= 1 && data.partnerMemberName.size() <= 60 &&
+        isValidId(data.activeMemberId) &&
+        data.theme in ['light', 'dark'] &&
+        data.suggestionDismissed is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHouseholdMember(data, workspaceId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'workspaceId',
+          'name',
+          'roleLabel',
+          'initials',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'workspaceId',
+          'name',
+          'roleLabel',
+          'initials',
+          'avatarPreset',
+          'avatarColor',
+          'avatarPhotoUrl',
+          'passwordHash',
+          'passwordSalt',
+          'orderIndex',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.workspaceId) &&
+        data.workspaceId == workspaceId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 40 &&
+        data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+        (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 32)) &&
+        (!('avatarColor' in data) || (data.avatarColor is string && data.avatarColor.size() <= 32)) &&
+        (!('avatarPhotoUrl' in data) || (data.avatarPhotoUrl is string && data.avatarPhotoUrl.size() <= 80000)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 128)) &&
+        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 64)) &&
+        (!('orderIndex' in data) || (data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPantryItem(data, workspaceId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'workspaceId',
+          'name',
+          'quantity',
+          'unit',
+          'category',
+          'boughtAt',
+          'shelfLifeDays',
+          'addedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'workspaceId',
+          'name',
+          'quantity',
+          'unit',
+          'category',
+          'boughtAt',
+          'shelfLifeDays',
+          'store',
+          'priceChf',
+          'addedBy',
+          'lowThreshold',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.workspaceId) &&
+        data.workspaceId == workspaceId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        data.unit is string && data.unit.size() <= 24 &&
+        isValidCategory(data.category) &&
+        data.boughtAt is string && data.boughtAt.size() >= 1 && data.boughtAt.size() <= 40 &&
+        data.shelfLifeDays is int && data.shelfLifeDays >= 1 && data.shelfLifeDays <= 3650 &&
+        (!('store' in data) || (data.store is string && data.store.size() <= 80)) &&
+        (!('priceChf' in data) || (data.priceChf is number && data.priceChf >= 0 && data.priceChf <= 100000)) &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 60 &&
+        (!('lowThreshold' in data) || (data.lowThreshold is number && data.lowThreshold >= 0 && data.lowThreshold <= 10000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidErrandItem(data, workspaceId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'workspaceId',
+          'title',
+          'type',
+          'place',
+          'category',
+          'timing',
+          'checked',
+          'addedBy',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'workspaceId',
+          'title',
+          'type',
+          'place',
+          'category',
+          'quantity',
+          'unit',
+          'priceChf',
+          'timing',
+          'checked',
+          'addedBy',
+          'claimedBy',
+          'createdAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.workspaceId) &&
+        data.workspaceId == workspaceId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.type in ['grocery', 'errand'] &&
+        data.place is string && data.place.size() >= 1 && data.place.size() <= 100 &&
+        isValidCategory(data.category) &&
+        (!('quantity' in data) || (data.quantity is number && data.quantity > 0 && data.quantity <= 100000)) &&
+        (!('unit' in data) || (data.unit is string && data.unit.size() <= 24)) &&
+        (!('priceChf' in data) || (data.priceChf is number && data.priceChf >= 0 && data.priceChf <= 100000)) &&
+        data.timing in ['today', 'this_week', 'anytime'] &&
+        data.checked is bool &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 60 &&
+        (!('claimedBy' in data) || data.claimedBy == null || (data.claimedBy is string && data.claimedBy.size() <= 60)) &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, workspaceId) {
+      return data.keys().hasAll(['ownerUid', 'workspaceId', 'role', 'text', 'createdAtIso', 'createdAt']) &&
+        data.keys().hasOnly(['ownerUid', 'workspaceId', 'role', 'text', 'createdAtIso', 'createdAt']) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.workspaceId) &&
+        data.workspaceId == workspaceId &&
+        data.role in ['user', 'assistant'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 12000 &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFamilyMessage(data, workspaceId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'workspaceId',
+          'senderMemberId',
+          'senderName',
+          'senderInitials',
+          'text',
+          'createdAtIso',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'workspaceId',
+          'senderMemberId',
+          'senderName',
+          'senderInitials',
+          'senderAvatarPreset',
+          'senderAvatarColor',
+          'senderAvatarPhotoUrl',
+          'text',
+          'createdAtIso',
+          'createdAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.workspaceId) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.senderMemberId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+        data.senderInitials is string && data.senderInitials.size() >= 1 && data.senderInitials.size() <= 4 &&
+        (!('senderAvatarPreset' in data) || (data.senderAvatarPreset is string && data.senderAvatarPreset.size() <= 32)) &&
+        (!('senderAvatarColor' in data) || (data.senderAvatarColor is string && data.senderAvatarColor.size() <= 32)) &&
+        (!('senderAvatarPhotoUrl' in data) || (data.senderAvatarPhotoUrl is string && data.senderAvatarPhotoUrl.size() <= 80000)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Split Private User PII Profile ---
+    match /users/{userId}/private/profile {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'provider', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Household Workspace Root (Master Gate) ---
+    match /workspaces/{workspaceId} {
+      allow get: if isVerifiedUser() && isValidId(workspaceId) && existing().ownerUid == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        isValidWorkspaceMeta(incoming(), workspaceId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(workspaceId) &&
+        existing().ownerUid == request.auth.uid &&
+        isValidWorkspaceMeta(incoming(), workspaceId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeMemberId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['suggestionDismissed', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['primaryMemberName', 'partnerMemberName', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(workspaceId) && existing().ownerUid == request.auth.uid;
+
+      // --- Household Members & Custom Avatars Subcollection ---
+      match /members/{memberId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(memberId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberId) &&
+          isValidHouseholdMember(incoming(), workspaceId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(memberId) &&
+          isValidHouseholdMember(incoming(), workspaceId) &&
+          isWorkspaceOwner(workspaceId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'roleLabel',
+            'initials',
+            'avatarPreset',
+            'avatarColor',
+            'avatarPhotoUrl',
+            'passwordHash',
+            'passwordSalt',
+            'orderIndex',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(memberId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // --- Pantry Subcollection ---
+      match /pantry/{itemId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(itemId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(itemId) &&
+          isValidPantryItem(incoming(), workspaceId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(itemId) &&
+          isValidPantryItem(incoming(), workspaceId) &&
+          isWorkspaceOwner(workspaceId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'unit', 'category', 'shelfLifeDays', 'store', 'priceChf', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(itemId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // --- Errands Subcollection ---
+      match /errands/{errandId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(errandId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(errandId) &&
+          isValidErrandItem(incoming(), workspaceId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceOwner(workspaceId);
+        allow update: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(errandId) &&
+          isValidErrandItem(incoming(), workspaceId) &&
+          isWorkspaceOwner(workspaceId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdAtIso == existing().createdAtIso &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['checked', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedBy', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['timing', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'place', 'category', 'quantity', 'unit', 'priceChf', 'timing', 'checked', 'claimedBy', 'updatedAt'])
+          );
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(errandId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // --- Ask Bob Chat Messages Subcollection ---
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(messageId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming(), workspaceId) &&
+          incoming().createdAt == request.time &&
+          isWorkspaceOwner(workspaceId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(messageId) && isWorkspaceOwner(workspaceId);
+      }
+
+      // --- Shared Household Family Chat Subcollection ---
+      match /familyMessages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(workspaceId) && isValidId(messageId) && isWorkspaceOwner(workspaceId);
+        allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(workspaceId) &&
+          isValidId(messageId) &&
+          isValidFamilyMessage(incoming(), workspaceId) &&
+          incoming().createdAt == request.time &&
+          isWorkspaceOwner(workspaceId);
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(messageId) && isWorkspaceOwner(workspaceId);
+      }
+    }
+  }
+}
