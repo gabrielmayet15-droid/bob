@@ -321,11 +321,13 @@ export async function askBobChatWithGemini(params: {
   pantry: PantryItem[];
   errands: ErrandItem[];
   includeHouseholdContext: boolean;
+  signal?: AbortSignal;
 }): Promise<string> {
   const nowMs = Date.now();
   const res = await fetch('/api/ai/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: params.signal,
     body: JSON.stringify({
       messages: params.messages.slice(-16),
       context: params.includeHouseholdContext
