@@ -13,7 +13,6 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -123,18 +122,52 @@ export async function signInWithEmail(
   return cred.user;
 }
 
+const VALID_CATEGORIES = new Set([
+  'Produce',
+  'Bakery',
+  'Meat & Fish',
+  'Dairy',
+  'Pantry',
+  'Frozen',
+  'Household',
+  'Other',
+]);
+
+const VALID_TIMINGS = new Set(['today', 'this_week', 'anytime']);
+
+function normalizeCategory(raw: string | undefined, fallback: string): string {
+  return raw && VALID_CATEGORIES.has(raw) ? raw : fallback;
+}
+
+function normalizeTiming(raw: string | undefined): string {
+  return raw && VALID_TIMINGS.has(raw) ? raw : 'today';
+}
+
+// Holds display names entered during signUpWithEmail so onAuthStateChanged
+// can read them immediately before updateProfile() finishes.
+const pendingSignupDisplayNames = new Map<string, string>();
+
 export async function signUpWithEmail(
   email: string,
   password: string,
   displayName: string
 ): Promise<User> {
-  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  if (displayName.trim()) {
-    await updateProfile(cred.user, {
-      displayName: clampText(displayName, 60, 'You'),
-    });
+  const cleanEmail = email.trim();
+  const cleanName = displayName.trim() ? clampText(displayName, 60, 'You') : '';
+  if (cleanName) {
+    pendingSignupDisplayNames.set(cleanEmail.toLowerCase(), cleanName);
   }
-  return cred.user;
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    if (cleanName) {
+      await updateProfile(cred.user, {
+        displayName: cleanName,
+      });
+    }
+    return cred.user;
+  } finally {
+    pendingSignupDisplayNames.delete(cleanEmail.toLowerCase());
+  }
 }
 
 export async function signOutAccount(): Promise<void> {
@@ -152,7 +185,7 @@ function buildPantryDocPayload(
     name: clampText(item.name, 120, 'Item'),
     quantity: Math.max(0.01, Math.min(100000, Number(item.quantity) || 1)),
     unit: clampText(item.unit, 24, 'pcs'),
-    category: item.category || 'Pantry',
+    category: normalizeCategory(item.category, 'Pantry'),
     boughtAt: clampText(item.boughtAt, 40, new Date().toISOString()),
     shelfLifeDays: Math.max(1, Math.min(3650, Math.round(item.shelfLifeDays || 7))),
     addedBy: clampText(item.addedBy, 60, 'You'),
@@ -186,8 +219,8 @@ function buildErrandDocPayload(
     title: clampText(item.title, 160, 'Errand'),
     type: item.type === 'errand' ? 'errand' : 'grocery',
     place: clampText(item.place, 100, 'Migros'),
-    category: item.category || 'Other',
-    timing: item.timing || 'today',
+    category: normalizeCategory(item.category, 'Other'),
+    timing: normalizeTiming(item.timing),
     checked: Boolean(item.checked),
     addedBy: clampText(item.addedBy, 60, 'You'),
     createdAtIso: clampText(item.createdAt, 40, new Date().toISOString()),
@@ -247,10 +280,14 @@ export async function ensureCloudWorkspaceInitialized(
   const uid = sanitizeDocId(user.uid);
   const profileRef = doc(db, `users/${uid}/private/profile`);
   const wsRef = doc(db, `workspaces/${uid}`);
+  const pendingName = user.email
+    ? pendingSignupDisplayNames.get(user.email.trim().toLowerCase())
+    : undefined;
+  const effectiveDisplayName = user.displayName || pendingName || null;
   const resolvedName = clampText(
     await resolveDefaultMemberName({
       email: user.email,
-      displayName: user.displayName,
+      displayName: effectiveDisplayName,
     }),
     60,
     'You'
@@ -272,7 +309,7 @@ export async function ensureCloudWorkspaceInitialized(
       await setDoc(profileRef, {
         uid,
         email: clampText(user.email || `${uid}@bob.app`, 160),
-        displayName: clampText(user.displayName || resolvedName, 80),
+        displayName: clampText(effectiveDisplayName || resolvedName, 80),
         provider: clampText(providerId, 40),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -285,9 +322,9 @@ export async function ensureCloudWorkspaceInitialized(
   try {
     const wsSnap = await getDoc(wsRef);
     if (!wsSnap.exists()) {
-      const batch = writeBatch(db);
-
-      batch.set(wsRef, {
+      // Create the parent workspace doc first so subcollection security rules
+      // (which check exists(/workspaces/{uid})) succeed when seeding items.
+      await setDoc(wsRef, {
         ownerUid: uid,
         primaryMemberName: resolvedName,
         partnerMemberName: 'Partner',
@@ -297,6 +334,8 @@ export async function ensureCloudWorkspaceInitialized(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      const batch = writeBatch(db);
 
       const mRef = doc(db, `workspaces/${uid}/members/mem_you`);
       batch.set(mRef, buildMemberDocPayload(uid, singleMember, 0, true));
@@ -504,21 +543,22 @@ export function subscribeToAccountWorkspace(
 
   const messagesQuery = query(
     collection(db, `workspaces/${uid}/messages`),
-    where('ownerUid', '==', uid),
-    orderBy('createdAtIso', 'asc')
+    where('ownerUid', '==', uid)
   );
   const unsubMessages = onSnapshot(
     messagesQuery,
     (snap) => {
-      const msgs: ChatMessage[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: docSnap.id,
-          role: d.role === 'assistant' ? 'assistant' : 'user',
-          text: String(d.text || ''),
-          createdAtIso: String(d.createdAtIso || new Date().toISOString()),
-        };
-      });
+      const msgs: ChatMessage[] = snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            role: (d.role === 'assistant' ? 'assistant' : 'user') as ChatMessage['role'],
+            text: String(d.text || ''),
+            createdAtIso: String(d.createdAtIso || new Date().toISOString()),
+          };
+        })
+        .sort((a, b) => a.createdAtIso.localeCompare(b.createdAtIso));
       callbacks.onMessages(msgs);
     },
     (err) => {
@@ -532,26 +572,27 @@ export function subscribeToAccountWorkspace(
 
   const familyQuery = query(
     collection(db, `workspaces/${uid}/familyMessages`),
-    where('ownerUid', '==', uid),
-    orderBy('createdAtIso', 'asc')
+    where('ownerUid', '==', uid)
   );
   const unsubFamily = onSnapshot(
     familyQuery,
     (snap) => {
-      const msgs: FamilyChatMessage[] = snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: docSnap.id,
-          senderMemberId: String(d.senderMemberId || 'mem_you'),
-          senderName: String(d.senderName || 'Member'),
-          senderInitials: String(d.senderInitials || 'M'),
-          senderAvatarPreset: d.senderAvatarPreset ? String(d.senderAvatarPreset) : undefined,
-          senderAvatarColor: d.senderAvatarColor ? String(d.senderAvatarColor) : undefined,
-          senderAvatarPhotoUrl: d.senderAvatarPhotoUrl ? String(d.senderAvatarPhotoUrl) : undefined,
-          text: String(d.text || ''),
-          createdAtIso: String(d.createdAtIso || new Date().toISOString()),
-        };
-      });
+      const msgs: FamilyChatMessage[] = snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            senderMemberId: String(d.senderMemberId || 'mem_you'),
+            senderName: String(d.senderName || 'Member'),
+            senderInitials: String(d.senderInitials || 'M'),
+            senderAvatarPreset: d.senderAvatarPreset ? String(d.senderAvatarPreset) : undefined,
+            senderAvatarColor: d.senderAvatarColor ? String(d.senderAvatarColor) : undefined,
+            senderAvatarPhotoUrl: d.senderAvatarPhotoUrl ? String(d.senderAvatarPhotoUrl) : undefined,
+            text: String(d.text || ''),
+            createdAtIso: String(d.createdAtIso || new Date().toISOString()),
+          };
+        })
+        .sort((a, b) => a.createdAtIso.localeCompare(b.createdAtIso));
       callbacks.onFamilyMessages(msgs);
     },
     (err) => {

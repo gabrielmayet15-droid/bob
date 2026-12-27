@@ -320,6 +320,11 @@ export default function App() {
 
   const showToast = (msg: string) => setToast(msg);
 
+  const reportCloudSyncError = (err: unknown) => {
+    console.error('Cloud sync write error:', err);
+    setToast('Cloud sync failed — changes saved locally only.');
+  };
+
   const cloudUid = authUser ? authUser.uid : null;
 
   const updateWithTrip = (
@@ -366,7 +371,7 @@ export default function App() {
 
     if (cloudUid) {
       added.forEach((item) => {
-        void createErrandDoc(cloudUid, item).catch(() => {});
+        void createErrandDoc(cloudUid, item).catch(reportCloudSyncError);
       });
     }
 
@@ -379,7 +384,7 @@ export default function App() {
       suggestion: prev.suggestion ? { ...prev.suggestion, dismissed: true } : null,
     }));
     if (cloudUid) {
-      void syncWorkspaceMetaPatch(cloudUid, { suggestionDismissed: true }).catch(() => {});
+      void syncWorkspaceMetaPatch(cloudUid, { suggestionDismissed: true }).catch(reportCloudSyncError);
     }
   };
 
@@ -412,7 +417,7 @@ export default function App() {
       ),
     }));
     if (cloudUid) {
-      void updateErrandFieldDoc(cloudUid, id, { checked: nextChecked }).catch(() => {});
+      void updateErrandFieldDoc(cloudUid, id, { checked: nextChecked }).catch(reportCloudSyncError);
     }
   };
 
@@ -427,7 +432,7 @@ export default function App() {
       ),
     }));
     if (cloudUid) {
-      void updateErrandFieldDoc(cloudUid, id, { claimedBy: nextClaim }).catch(() => {});
+      void updateErrandFieldDoc(cloudUid, id, { claimedBy: nextClaim }).catch(reportCloudSyncError);
     }
   };
 
@@ -437,7 +442,7 @@ export default function App() {
       errands: prev.errands.filter((item) => item.id !== id),
     }));
     if (cloudUid) {
-      void deleteErrandDoc(cloudUid, id).catch(() => {});
+      void deleteErrandDoc(cloudUid, id).catch(reportCloudSyncError);
     }
   };
 
@@ -451,7 +456,7 @@ export default function App() {
       errands: updateErrandPlace(prev.errands, id, trimmedPlace),
     }));
     if (cloudUid) {
-      void updateErrandFieldDoc(cloudUid, id, { place: trimmedPlace }).catch(() => {});
+      void updateErrandFieldDoc(cloudUid, id, { place: trimmedPlace }).catch(reportCloudSyncError);
     }
   };
 
@@ -481,7 +486,7 @@ export default function App() {
         updateWithTrip((prev) => applyReviewActions(prev, adjusted, activeMember.name));
         if (cloudUid) {
           createdErrands.forEach((e) => {
-            void createErrandDoc(cloudUid, e).catch(() => {});
+            void createErrandDoc(cloudUid, e).catch(reportCloudSyncError);
           });
         }
         showToast(`Added ${adjusted.length} item${adjusted.length > 1 ? 's' : ''}.`);
@@ -514,7 +519,7 @@ export default function App() {
       errands: [fallbackErrand, ...prev.errands],
     }));
     if (cloudUid) {
-      void createErrandDoc(cloudUid, fallbackErrand).catch(() => {});
+      void createErrandDoc(cloudUid, fallbackErrand).catch(reportCloudSyncError);
     }
     showToast(`Added "${text}".`);
   };
@@ -535,9 +540,9 @@ export default function App() {
 
     if (cloudUid) {
       if (removed) {
-        void deletePantryDoc(cloudUid, id).catch(() => {});
+        void deletePantryDoc(cloudUid, id).catch(reportCloudSyncError);
       } else if (updatedItem) {
-        void updatePantryQuantityDoc(cloudUid, id, updatedItem.quantity).catch(() => {});
+        void updatePantryQuantityDoc(cloudUid, id, updatedItem.quantity).catch(reportCloudSyncError);
       }
     }
 
@@ -563,9 +568,9 @@ export default function App() {
     });
 
     if (cloudUid) {
-      void deletePantryDoc(cloudUid, id).catch(() => {});
+      void deletePantryDoc(cloudUid, id).catch(reportCloudSyncError);
       createdErrands.forEach((e) => {
-        void createErrandDoc(cloudUid, e).catch(() => {});
+        void createErrandDoc(cloudUid, e).catch(reportCloudSyncError);
       });
     }
 
@@ -600,10 +605,10 @@ export default function App() {
 
     if (cloudUid) {
       newPantryDocs.forEach((p) => {
-        void createPantryDoc(cloudUid, p).catch(() => {});
+        void createPantryDoc(cloudUid, p).catch(reportCloudSyncError);
       });
       newErrandDocs.forEach((e) => {
-        void createErrandDoc(cloudUid, e).catch(() => {});
+        void createErrandDoc(cloudUid, e).catch(reportCloudSyncError);
       });
     }
 
@@ -657,9 +662,9 @@ export default function App() {
       touchedIds.forEach((id) => {
         const after = simulatedPantry.find((p) => p.id === id);
         if (!after) {
-          void deletePantryDoc(cloudUid, id).catch(() => {});
+          void deletePantryDoc(cloudUid, id).catch(reportCloudSyncError);
         } else {
-          void updatePantryQuantityDoc(cloudUid, id, after.quantity).catch(() => {});
+          void updatePantryQuantityDoc(cloudUid, id, after.quantity).catch(reportCloudSyncError);
         }
       });
     }
@@ -697,7 +702,7 @@ export default function App() {
 
     if (cloudUid) {
       added.forEach((item) => {
-        void createErrandDoc(cloudUid, item).catch(() => {});
+        void createErrandDoc(cloudUid, item).catch(reportCloudSyncError);
       });
     }
 
@@ -708,7 +713,7 @@ export default function App() {
     setChatMessages((prev) => [...prev, ...newMsgs]);
     if (cloudUid) {
       for (const msg of newMsgs) {
-        await addChatMessageDoc(cloudUid, msg).catch(() => {});
+        await addChatMessageDoc(cloudUid, msg).catch(reportCloudSyncError);
       }
     }
   };
@@ -716,7 +721,7 @@ export default function App() {
   const handleClearChatMessages = async () => {
     setChatMessages([]);
     if (cloudUid) {
-      await clearChatMessagesDocs(cloudUid).catch(() => {});
+      await clearChatMessagesDocs(cloudUid).catch(reportCloudSyncError);
     } else {
       saveLocalChatMessages([]);
     }
@@ -730,7 +735,7 @@ export default function App() {
     if (cloudUid) {
       void syncWorkspaceMetaPatch(cloudUid, {
         activeMemberId: sanitizeDocId(nextId),
-      }).catch(() => {});
+      }).catch(reportCloudSyncError);
     }
   };
 
@@ -758,13 +763,13 @@ export default function App() {
           cloudUid,
           normalized,
           normalized.orderIndex ?? 0
-        ).catch(() => {});
+        ).catch(reportCloudSyncError);
       } else {
         await updateMemberDoc(
           cloudUid,
           normalized,
           normalized.orderIndex ?? 0
-        ).catch(() => {});
+        ).catch(reportCloudSyncError);
       }
     }
 
@@ -789,11 +794,11 @@ export default function App() {
     }));
 
     if (cloudUid) {
-      await deleteMemberDoc(cloudUid, memberId).catch(() => {});
+      await deleteMemberDoc(cloudUid, memberId).catch(reportCloudSyncError);
       if (switchingActive) {
         await syncWorkspaceMetaPatch(cloudUid, {
           activeMemberId: sanitizeDocId(fallbackId),
-        }).catch(() => {});
+        }).catch(reportCloudSyncError);
       }
     }
 
@@ -820,14 +825,14 @@ export default function App() {
     };
     setFamilyMessages((prev) => [...prev, msg]);
     if (cloudUid) {
-      await addFamilyMessageDoc(cloudUid, msg).catch(() => {});
+      await addFamilyMessageDoc(cloudUid, msg).catch(reportCloudSyncError);
     }
   };
 
   const handleClearFamilyMessages = async () => {
     setFamilyMessages([]);
     if (cloudUid) {
-      await clearFamilyMessagesDocs(cloudUid).catch(() => {});
+      await clearFamilyMessagesDocs(cloudUid).catch(reportCloudSyncError);
     } else {
       saveLocalFamilyMessages([]);
     }
@@ -977,7 +982,7 @@ export default function App() {
                   theme: nextTheme,
                 }));
                 if (cloudUid) {
-                  void syncWorkspaceMetaPatch(cloudUid, { theme: nextTheme }).catch(() => {});
+                  void syncWorkspaceMetaPatch(cloudUid, { theme: nextTheme }).catch(reportCloudSyncError);
                 }
               }}
               aria-label={
