@@ -296,7 +296,7 @@ service cloud.firestore {
 
     // --- Household Workspace Root (Master Gate) ---
     match /workspaces/{workspaceId} {
-      allow get: if isSignedIn() && isValidId(workspaceId) && existing().ownerUid == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(workspaceId) && (workspaceId == request.auth.uid || (resource != null && existing().ownerUid == request.auth.uid));
       allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
       allow create: if isSignedIn() &&
         isValidId(workspaceId) &&

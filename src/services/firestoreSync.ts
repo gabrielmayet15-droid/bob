@@ -320,8 +320,25 @@ export async function ensureCloudWorkspaceInitialized(
   }
 
   try {
-    const wsSnap = await getDoc(wsRef);
-    if (!wsSnap.exists()) {
+    let wsExists = false;
+    try {
+      const wsSnap = await getDoc(wsRef);
+      wsExists = wsSnap.exists();
+    } catch (readErr) {
+      const code =
+        typeof readErr === 'object' && readErr !== null && 'code' in readErr
+          ? String((readErr as { code: unknown }).code)
+          : '';
+      if (code === 'permission-denied') {
+        // Firestore rules that check resource.data.ownerUid without a null guard
+        // reject getDoc on a non-existent workspace doc; proceed to create it.
+        wsExists = false;
+      } else {
+        throw readErr;
+      }
+    }
+
+    if (!wsExists) {
       // Create the parent workspace doc first so subcollection security rules
       // (which check exists(/workspaces/{uid})) succeed when seeding items.
       await setDoc(wsRef, {
