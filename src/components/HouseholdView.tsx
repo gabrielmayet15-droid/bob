@@ -5,11 +5,7 @@ import {
   Check,
   Cloud,
   CloudOff,
-  Eye,
-  EyeOff,
-  KeyRound,
   Loader2,
-  Lock,
   LogIn,
   LogOut,
   Mail,
@@ -30,11 +26,6 @@ import type {
   PantryItem,
 } from '../types/bob';
 import { getExpiryInfo } from '../utils/pantryLogic';
-import {
-  hashMemberPassword,
-  validateMemberPassword,
-  verifyMemberPassword,
-} from '../utils/memberSecurity';
 import {
   formatFirebaseAuthError,
   signInWithEmail,
@@ -98,20 +89,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  // Member password lock & setup modal state
-  const [unlockTarget, setUnlockTarget] = useState<HouseholdMember | null>(null);
-  const [unlockPassword, setUnlockPassword] = useState('');
-  const [unlockShowPw, setUnlockShowPw] = useState(false);
-  const [unlockBusy, setUnlockBusy] = useState(false);
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-
-  const [setupTarget, setSetupTarget] = useState<HouseholdMember | null>(null);
-  const [setupPassword, setSetupPassword] = useState('');
-  const [setupConfirm, setSetupConfirm] = useState('');
-  const [setupShowPw, setSetupShowPw] = useState(false);
-  const [setupBusy, setSetupBusy] = useState(false);
-  const [setupError, setSetupError] = useState<string | null>(null);
-
   // Member & Avatar Editor state
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
@@ -120,9 +97,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
   const [avatarColor, setAvatarColor] = useState<AvatarColorId>('emerald');
   const [avatarPreset, setAvatarPreset] = useState<AvatarPresetId>('smile');
   const [avatarPhotoUrl, setAvatarPhotoUrl] = useState<string>('');
-  const [editorPassword, setEditorPassword] = useState('');
-  const [editorPasswordConfirm, setEditorPasswordConfirm] = useState('');
-  const [editorShowPw, setEditorShowPw] = useState(false);
   const [editorSaveBusy, setEditorSaveBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -144,85 +118,8 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
     setAvatarColor(member.avatarColor || 'sky');
     setAvatarPreset(member.avatarPreset || 'initials');
     setAvatarPhotoUrl(member.avatarPhotoUrl || '');
-    setEditorPassword('');
-    setEditorPasswordConfirm('');
-    setEditorShowPw(false);
     setEditorError(null);
     setEditorOpen(true);
-  };
-
-  const handleRequestEditMember = (member: HouseholdMember) => {
-    if (member.passwordHash && member.passwordSalt) {
-      setUnlockTarget(member);
-      setUnlockPassword('');
-      setUnlockShowPw(false);
-      setUnlockError(null);
-    } else {
-      setSetupTarget(member);
-      setSetupPassword('');
-      setSetupConfirm('');
-      setSetupShowPw(false);
-      setSetupError(null);
-    }
-  };
-
-  const handleUnlockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!unlockTarget) return;
-    if (!unlockPassword) {
-      setUnlockError('Please enter your profile password.');
-      return;
-    }
-    setUnlockBusy(true);
-    setUnlockError(null);
-    try {
-      const ok = await verifyMemberPassword(
-        unlockPassword,
-        unlockTarget.passwordSalt,
-        unlockTarget.passwordHash
-      );
-      if (!ok) {
-        setUnlockError(`Incorrect password for ${unlockTarget.name}.`);
-        return;
-      }
-      const unlocked = unlockTarget;
-      setUnlockTarget(null);
-      setUnlockPassword('');
-      openEditorDirectly(unlocked);
-    } finally {
-      setUnlockBusy(false);
-    }
-  };
-
-  const handleSetupPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!setupTarget) return;
-    const validation = validateMemberPassword(setupPassword, setupConfirm);
-    if (!validation.ok) {
-      setSetupError(validation.error || 'Invalid password.');
-      return;
-    }
-    setSetupBusy(true);
-    setSetupError(null);
-    try {
-      const digest = await hashMemberPassword(setupPassword);
-      const updatedMember: HouseholdMember = {
-        ...setupTarget,
-        passwordSalt: digest.salt,
-        passwordHash: digest.hash,
-      };
-      await onSaveMember(updatedMember, false);
-      setSetupTarget(null);
-      setSetupPassword('');
-      setSetupConfirm('');
-      openEditorDirectly(updatedMember);
-    } catch (err) {
-      setSetupError(
-        err instanceof Error ? err.message : 'Could not set profile password.'
-      );
-    } finally {
-      setSetupBusy(false);
-    }
   };
 
   const openAddMember = () => {
@@ -236,9 +133,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
     setAvatarColor(nextColor);
     setAvatarPreset(nextPreset);
     setAvatarPhotoUrl('');
-    setEditorPassword('');
-    setEditorPasswordConfirm('');
-    setEditorShowPw(false);
     setEditorError(null);
     setEditorOpen(true);
   };
@@ -274,30 +168,7 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
       ? members.find((m) => m.id === editingMemberId)
       : undefined;
 
-    let passwordSalt = existing?.passwordSalt;
-    let passwordHash = existing?.passwordHash;
-
-    if (isNew || editorPassword.length > 0 || editorPasswordConfirm.length > 0) {
-      const pwCheck = validateMemberPassword(editorPassword, editorPasswordConfirm);
-      if (!pwCheck.ok) {
-        setEditorError(pwCheck.error || 'Please invent a valid password.');
-        return;
-      }
-      setEditorSaveBusy(true);
-      try {
-        const digest = await hashMemberPassword(editorPassword);
-        passwordSalt = digest.salt;
-        passwordHash = digest.hash;
-      } catch (err) {
-        setEditorSaveBusy(false);
-        setEditorError(
-          err instanceof Error ? err.message : 'Could not secure password.'
-        );
-        return;
-      }
-    } else {
-      setEditorSaveBusy(true);
-    }
+    setEditorSaveBusy(true);
 
     try {
       const payload: HouseholdMember = {
@@ -308,8 +179,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
         avatarColor,
         avatarPreset,
         avatarPhotoUrl: avatarPhotoUrl || undefined,
-        passwordSalt,
-        passwordHash,
         orderIndex: existing?.orderIndex ?? members.length,
       };
 
@@ -571,7 +440,7 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
                 <span>Shared household members</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Each profile is protected by its own password so only that member can edit their avatar or details.
+                Switch profiles to claim errands, add items, or customize each member’s avatar and details.
               </p>
             </div>
             <button
@@ -587,7 +456,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
           <div className="space-y-2.5">
             {members.map((member) => {
               const isActive = member.id === activeMember.id;
-              const hasPassword = Boolean(member.passwordHash && member.passwordSalt);
               const claimedCount = openErrands.filter(
                 (e) => e.claimedBy === member.name
               ).length;
@@ -633,24 +501,11 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => handleRequestEditMember(member)}
-                    aria-label={
-                      hasPassword
-                        ? `Unlock and edit ${member.name} avatar and profile`
-                        : `Set password and edit ${member.name} avatar and profile`
-                    }
-                    title={
-                      hasPassword
-                        ? 'Password protected — enter password to edit'
-                        : 'Set a password to protect and edit this profile'
-                    }
+                    onClick={() => openEditorDirectly(member)}
+                    aria-label={`Edit ${member.name} avatar and profile`}
+                    title="Edit avatar and profile"
                     className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
-                    {hasPassword ? (
-                      <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    ) : (
-                      <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                    )}
                     <Pencil className="w-3 h-3 opacity-75" />
                     <span>Edit</span>
                   </button>
@@ -715,238 +570,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
           <span>Reset demo data</span>
         </button>
       </section>
-
-      {/* Unlock Profile Password Modal */}
-      {unlockTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="unlock-profile-title"
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onSubmit={(e) => void handleUnlockSubmit(e)}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#171C22] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <MemberAvatar member={unlockTarget} size="md" />
-                <div className="min-w-0">
-                  <h3
-                    id="unlock-profile-title"
-                    className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
-                  >
-                    Unlock {unlockTarget.name}’s profile
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Enter your password to edit or remove this profile.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUnlockTarget(null)}
-                aria-label="Close unlock dialog"
-                className="min-h-[38px] min-w-[38px] rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {unlockError ? (
-              <div
-                role="alert"
-                className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-3.5 py-2 text-xs text-rose-700 dark:text-rose-300"
-              >
-                {unlockError}
-              </div>
-            ) : null}
-
-            <div>
-              <label
-                htmlFor="unlock-member-password"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-              >
-                Profile password
-              </label>
-              <div className="relative">
-                <input
-                  id="unlock-member-password"
-                  type={unlockShowPw ? 'text' : 'password'}
-                  autoFocus
-                  required
-                  value={unlockPassword}
-                  onChange={(e) => setUnlockPassword(e.target.value)}
-                  placeholder={`Password for ${unlockTarget.name}`}
-                  className="w-full min-h-[44px] pl-3.5 pr-11 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => setUnlockShowPw((v) => !v)}
-                  aria-label={unlockShowPw ? 'Hide password' : 'Show password'}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  {unlockShowPw ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setUnlockTarget(null)}
-                className="min-h-[42px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={unlockBusy}
-                className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {unlockBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5" />
-                )}
-                <span>Unlock profile</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
-      {/* First-Time Password Invention Modal for Unprotected Profiles */}
-      {setupTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="setup-password-title"
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onSubmit={(e) => void handleSetupPasswordSubmit(e)}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#171C22] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <MemberAvatar member={setupTarget} size="md" />
-                <div className="min-w-0">
-                  <h3
-                    id="setup-password-title"
-                    className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
-                  >
-                    Create password for {setupTarget.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Invent a password so only {setupTarget.name} can change this profile later.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSetupTarget(null)}
-                aria-label="Close password setup"
-                className="min-h-[38px] min-w-[38px] rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {setupError ? (
-              <div
-                role="alert"
-                className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-3.5 py-2 text-xs text-rose-700 dark:text-rose-300"
-              >
-                {setupError}
-              </div>
-            ) : null}
-
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="setup-member-password"
-                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-                >
-                  Invent password (4+ characters)
-                </label>
-                <div className="relative">
-                  <input
-                    id="setup-member-password"
-                    type={setupShowPw ? 'text' : 'password'}
-                    autoFocus
-                    required
-                    minLength={4}
-                    maxLength={64}
-                    value={setupPassword}
-                    onChange={(e) => setSetupPassword(e.target.value)}
-                    placeholder="Choose a password"
-                    className="w-full min-h-[42px] pl-3.5 pr-11 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSetupShowPw((v) => !v)}
-                    aria-label={setupShowPw ? 'Hide password' : 'Show password'}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                  >
-                    {setupShowPw ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="setup-member-password-confirm"
-                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-                >
-                  Confirm password
-                </label>
-                <input
-                  id="setup-member-password-confirm"
-                  type={setupShowPw ? 'text' : 'password'}
-                  required
-                  minLength={4}
-                  maxLength={64}
-                  value={setupConfirm}
-                  onChange={(e) => setSetupConfirm(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setSetupTarget(null)}
-                className="min-h-[42px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={setupBusy}
-                className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {setupBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <KeyRound className="w-3.5 h-3.5" />
-                )}
-                <span>Save password &amp; edit</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
 
       {/* Member & Avatar Editor Modal */}
       {editorOpen ? (
@@ -1077,75 +700,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
                   {role}
                 </button>
               ))}
-            </div>
-
-            {/* Profile Password (required when adding new member; optional to change when editing) */}
-            <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  <span>
-                    {editingMemberId
-                      ? 'Change profile password (optional)'
-                      : 'Invent profile password (required)'}
-                  </span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setEditorShowPw((v) => !v)}
-                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {editorShowPw ? (
-                    <>
-                      <EyeOff className="w-3.5 h-3.5" />
-                      <span>Hide</span>
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Show</span>
-                    </>
-                  )}
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label htmlFor="member-password-input" className="sr-only">
-                    Profile password
-                  </label>
-                  <input
-                    id="member-password-input"
-                    type={editorShowPw ? 'text' : 'password'}
-                    required={!editingMemberId}
-                    minLength={editingMemberId ? undefined : 4}
-                    maxLength={64}
-                    value={editorPassword}
-                    onChange={(e) => setEditorPassword(e.target.value)}
-                    placeholder={
-                      editingMemberId
-                        ? 'New password (leave blank to keep)'
-                        : 'Password (4+ chars)'
-                    }
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="member-password-confirm-input" className="sr-only">
-                    Confirm profile password
-                  </label>
-                  <input
-                    id="member-password-confirm-input"
-                    type={editorShowPw ? 'text' : 'password'}
-                    required={!editingMemberId}
-                    minLength={editingMemberId ? undefined : 4}
-                    maxLength={64}
-                    value={editorPasswordConfirm}
-                    onChange={(e) => setEditorPasswordConfirm(e.target.value)}
-                    placeholder="Confirm password"
-                    className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-              </div>
             </div>
 
             {/* Avatar Color Swatches */}

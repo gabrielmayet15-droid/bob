@@ -227,12 +227,6 @@ function buildMemberDocPayload(
       member.avatarPhotoUrl && member.avatarPhotoUrl.length <= 78000
         ? member.avatarPhotoUrl
         : '',
-    passwordHash: member.passwordHash
-      ? clampText(member.passwordHash, 128, '')
-      : '',
-    passwordSalt: member.passwordSalt
-      ? clampText(member.passwordSalt, 64, '')
-      : '',
     orderIndex: Math.max(0, Math.min(1000, Math.round(orderIndex))),
     updatedAt: serverTimestamp(),
   };
@@ -387,8 +381,6 @@ export function subscribeToAccountWorkspace(
             avatarPreset: (d.avatarPreset || 'initials') as AvatarPresetId,
             avatarColor: (d.avatarColor || 'sky') as AvatarColorId,
             avatarPhotoUrl: d.avatarPhotoUrl ? String(d.avatarPhotoUrl) : undefined,
-            passwordHash: d.passwordHash ? String(d.passwordHash) : undefined,
-            passwordSalt: d.passwordSalt ? String(d.passwordSalt) : undefined,
             orderIndex: typeof d.orderIndex === 'number' ? d.orderIndex : 0,
           };
         })
@@ -718,12 +710,6 @@ export async function updateMemberDoc(
         member.avatarPhotoUrl && member.avatarPhotoUrl.length <= 78000
           ? member.avatarPhotoUrl
           : '',
-      passwordHash: member.passwordHash
-        ? clampText(member.passwordHash, 128, '')
-        : '',
-      passwordSalt: member.passwordSalt
-        ? clampText(member.passwordSalt, 64, '')
-        : '',
       orderIndex: Math.max(0, Math.min(1000, Math.round(orderIndex))),
       updatedAt: serverTimestamp(),
     });

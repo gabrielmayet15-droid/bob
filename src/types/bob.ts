@@ -41,8 +41,6 @@ export interface HouseholdMember {
   avatarPreset?: AvatarPresetId;
   avatarColor?: AvatarColorId;
   avatarPhotoUrl?: string;
-  passwordHash?: string;
-  passwordSalt?: string;
   orderIndex?: number;
 }
 
