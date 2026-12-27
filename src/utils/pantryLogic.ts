@@ -280,6 +280,48 @@ export function groupErrandsByPlace(errands: ErrandItem[]): ErrandPlaceGroup[] {
   });
 }
 
+const DEFAULT_SUGGESTED_PLACES = [
+  'Migros',
+  'Coop',
+  'Aldi',
+  'Lidl',
+  'Pharmacy',
+  'Post Office',
+];
+
+/** Update the collection place of a single errand, ignoring blank values. */
+export function updateErrandPlace(
+  errands: ErrandItem[],
+  id: string,
+  nextPlace: string
+): ErrandItem[] {
+  const trimmed = nextPlace.trim();
+  if (!trimmed) return errands;
+  return errands.map((item) =>
+    item.id === id ? { ...item, place: trimmed } : item
+  );
+}
+
+/** Collect deduplicated errand places (existing first, then common defaults). */
+export function getSuggestedErrandPlaces(
+  errands: ErrandItem[],
+  excludePlace?: string
+): string[] {
+  const excluded = excludePlace?.trim().toLowerCase() ?? '';
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const raw of [...errands.map((e) => e.place), ...DEFAULT_SUGGESTED_PLACES]) {
+    const trimmed = raw.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || key === excluded || seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+
+  return result;
+}
+
 export function formatChf(amount: number): string {
   return `CHF ${amount.toFixed(2)}`;
 }

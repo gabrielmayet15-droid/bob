@@ -29,6 +29,7 @@ import {
   decrementPantryItem,
   deriveGentleSuggestion,
   finishPantryItem,
+  updateErrandPlace,
 } from './utils/pantryLogic';
 import {
   parseIntentWithGemini,
@@ -437,6 +438,20 @@ export default function App() {
     }));
     if (cloudUid) {
       void deleteErrandDoc(cloudUid, id).catch(() => {});
+    }
+  };
+
+  const handleChangeErrandPlace = (id: string, nextPlace: string) => {
+    const trimmedPlace = nextPlace.trim();
+    if (!trimmedPlace) return;
+    const target = stateRef.current.errands.find((item) => item.id === id);
+    if (target && target.place === trimmedPlace) return;
+    updateWithTrip((prev) => ({
+      ...prev,
+      errands: updateErrandPlace(prev.errands, id, trimmedPlace),
+    }));
+    if (cloudUid) {
+      void updateErrandFieldDoc(cloudUid, id, { place: trimmedPlace }).catch(() => {});
     }
   };
 
@@ -1062,6 +1077,7 @@ export default function App() {
             onToggleErrand={handleToggleErrand}
             onClaimErrand={handleClaimErrand}
             onDeleteErrand={handleDeleteErrand}
+            onChangeErrandPlace={handleChangeErrandPlace}
             onQuickAddText={handleQuickAddText}
             onOpenVoiceAdd={() => {
               setAddInitialMode('voice');

@@ -647,7 +647,7 @@ export async function createErrandDoc(uidRaw: string, item: ErrandItem): Promise
 export async function updateErrandFieldDoc(
   uidRaw: string,
   errandId: string,
-  patch: Partial<{ checked: boolean; claimedBy: string | null; timing: string }>
+  patch: Partial<{ checked: boolean; claimedBy: string | null; timing: string; place: string }>
 ): Promise<void> {
   const uid = sanitizeDocId(uidRaw);
   const id = sanitizeDocId(errandId);

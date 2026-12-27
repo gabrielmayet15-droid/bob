@@ -11,8 +11,10 @@ import {
   formatQuantity,
   getCategoryAccent,
   getExpiryInfo,
+  getSuggestedErrandPlaces,
   groupErrandsByPlace,
   normalizeCookNowRecipes,
+  updateErrandPlace,
 } from './pantryLogic';
 
 test('supermarket aisle ordering groups Migros items in exact aisle sequence and sinks checked items', () => {
@@ -146,4 +148,36 @@ test('normalizeCookNowRecipes enforces at most 3 recipes with valid defaults', (
   const normalized = normalizeCookNowRecipes(sample);
   assert.equal(normalized.length, 3);
   assert.equal(normalized[0].id, 'm_0');
+});
+
+test('updateErrandPlace moves errand to a new trimmed place and ignores blank input', () => {
+  const state = createSeedState(Date.UTC(2026, 4, 10, 12, 0, 0));
+  const target = state.errands[0];
+  assert.ok(target);
+
+  const unchanged = updateErrandPlace(state.errands, target.id, '   ');
+  assert.equal(
+    unchanged.find((e) => e.id === target.id)?.place,
+    target.place
+  );
+
+  const moved = updateErrandPlace(state.errands, target.id, '  Aldi  ');
+  assert.equal(moved.find((e) => e.id === target.id)?.place, 'Aldi');
+
+  const groups = groupErrandsByPlace(moved);
+  const aldiGroup = groups.find((g) => g.place === 'Aldi');
+  assert.ok(aldiGroup?.items.some((e) => e.id === target.id));
+});
+
+test('getSuggestedErrandPlaces deduplicates places and excludes the current place', () => {
+  const state = createSeedState(Date.UTC(2026, 4, 10, 12, 0, 0));
+  const suggestions = getSuggestedErrandPlaces(state.errands, 'migros');
+
+  assert.equal(
+    suggestions.some((p) => p.toLowerCase() === 'migros'),
+    false
+  );
+  assert.ok(suggestions.includes('Coop'));
+  const lower = suggestions.map((p) => p.toLowerCase());
+  assert.equal(new Set(lower).size, lower.length);
 });
