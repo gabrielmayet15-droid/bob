@@ -538,4 +538,55 @@ app.post('/api/ai/chat', async (req, res) => {
   }
 });
 
+// 6. Infer default household member name from email address using Bob AI
+app.post('/api/ai/infer-name', async (req, res) => {
+  try {
+    const { email, displayName } = req.body ?? {};
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
+    const cleanDisplayName = typeof displayName === 'string' ? displayName.trim() : '';
+
+    if (!cleanEmail && !cleanDisplayName) {
+      res.status(400).json({ error: 'Email or displayName is required.' });
+      return;
+    }
+
+    const ai = getAiClient();
+    const response = await generateWithRetry((model) =>
+      ai.models.generateContent({
+        model,
+        contents: [
+          `Email address: "${cleanEmail}"`,
+          cleanDisplayName ? `Display name: "${cleanDisplayName}"` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        config: {
+          systemInstruction:
+            'You extract a person’s friendly default first name (or short display name, 1-2 words max) from their email address. ' +
+            'Examples: "gabriel.martin@gmail.com" -> "Gabriel", "g.martin@ethz.ch" -> "G. Martin", "lukas94@bluewin.ch" -> "Lukas", "annamaria@gmx.ch" -> "Anna-Maria", "info@studio.ch" -> "Studio". ' +
+            'Return JSON with a single field "name". Never return an email address.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+            },
+            required: ['name'],
+          },
+        },
+      }),
+    );
+
+    const parsed = JSON.parse((response.text ?? '{}').trim());
+    const name = typeof parsed.name === 'string' ? parsed.name.trim().slice(0, 60) : '';
+    if (!name || name.includes('@')) {
+      res.status(502).json({ error: 'Could not infer a name from email.' });
+      return;
+    }
+    res.json({ name, source: 'gemini' });
+  } catch (err) {
+    handleAiError(res, err, 'infer default name');
+  }
+});
+
 export default app;

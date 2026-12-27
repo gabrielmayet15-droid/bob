@@ -13,6 +13,12 @@ import {
   getExpiryInfo,
   normalizeCookNowRecipes,
 } from '../utils/pantryLogic';
+import {
+  extractClearNameFromEmail,
+  extractNameFromDisplayName,
+  fallbackNameFromEmail,
+  sanitizeInferredName,
+} from '../utils/nameFromEmail';
 
 interface ReceiptApiResponse {
   store: string;
@@ -355,4 +361,44 @@ export async function askBobChatWithGemini(params: {
     throw new Error(data.error || 'Bob could not answer right now.');
   }
   return data.reply;
+}
+
+/**
+ * Resolves a single default member name from the user's displayName and email.
+ * Uses direct email recognition when unambiguous, and calls Bob's AI
+ * (/api/ai/infer-name) when the email local-part is ambiguous or abbreviated.
+ */
+export async function resolveDefaultMemberName(params: {
+  email?: string | null;
+  displayName?: string | null;
+}): Promise<string> {
+  const fromDisplay = extractNameFromDisplayName(params.displayName);
+  if (fromDisplay) return fromDisplay;
+
+  const clearFromEmail = extractClearNameFromEmail(params.email);
+  if (clearFromEmail) return clearFromEmail;
+
+  const fallback = fallbackNameFromEmail(params.email, params.displayName);
+  if (!params.email?.trim()) return fallback;
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch('/api/ai/infer-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        email: params.email.trim(),
+        displayName: params.displayName?.trim() || '',
+      }),
+    });
+    if (!res.ok) return fallback;
+    const data = (await res.json()) as { name?: string };
+    return sanitizeInferredName(data.name, fallback);
+  } catch {
+    return fallback;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }

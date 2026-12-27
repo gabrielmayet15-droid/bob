@@ -44,6 +44,8 @@ import {
   buildLocalTripPlan,
   deriveGentleSuggestion,
 } from '../utils/pantryLogic';
+import { computeInitials } from '../components/MemberAvatar';
+import { resolveDefaultMemberName } from './bobAi';
 
 export function sanitizeDocId(rawId: string): string {
   const cleaned = rawId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 120);
@@ -245,6 +247,23 @@ export async function ensureCloudWorkspaceInitialized(
   const uid = sanitizeDocId(user.uid);
   const profileRef = doc(db, `users/${uid}/private/profile`);
   const wsRef = doc(db, `workspaces/${uid}`);
+  const resolvedName = clampText(
+    await resolveDefaultMemberName({
+      email: user.email,
+      displayName: user.displayName,
+    }),
+    60,
+    'You'
+  );
+  const singleMember: HouseholdMember = {
+    id: 'mem_you',
+    name: resolvedName,
+    roleLabel: 'You',
+    initials: computeInitials(resolvedName),
+    avatarPreset: localState.members[0]?.avatarPreset || 'mountain',
+    avatarColor: localState.members[0]?.avatarColor || 'sky',
+    orderIndex: 0,
+  };
 
   try {
     const profileSnap = await getDoc(profileRef);
@@ -253,7 +272,7 @@ export async function ensureCloudWorkspaceInitialized(
       await setDoc(profileRef, {
         uid,
         email: clampText(user.email || `${uid}@bob.app`, 160),
-        displayName: clampText(user.displayName || localState.members[0]?.name || 'You', 80),
+        displayName: clampText(user.displayName || resolvedName, 80),
         provider: clampText(providerId, 40),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -267,27 +286,20 @@ export async function ensureCloudWorkspaceInitialized(
     const wsSnap = await getDoc(wsRef);
     if (!wsSnap.exists()) {
       const batch = writeBatch(db);
-      const primaryName = clampText(
-        user.displayName?.split(' ')[0] || localState.members[0]?.name || 'Lukas',
-        60
-      );
-      const partnerName = clampText(localState.members[1]?.name || 'Mia', 60);
 
       batch.set(wsRef, {
         ownerUid: uid,
-        primaryMemberName: primaryName,
-        partnerMemberName: partnerName,
-        activeMemberId: sanitizeDocId(localState.activeMemberId || 'mem_you'),
+        primaryMemberName: resolvedName,
+        partnerMemberName: 'Partner',
+        activeMemberId: 'mem_you',
         theme: localState.theme === 'dark' ? 'dark' : 'light',
         suggestionDismissed: Boolean(localState.suggestion?.dismissed),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
-      localState.members.forEach((member, idx) => {
-        const mRef = doc(db, `workspaces/${uid}/members/${sanitizeDocId(member.id)}`);
-        batch.set(mRef, buildMemberDocPayload(uid, member, member.orderIndex ?? idx, true));
-      });
+      const mRef = doc(db, `workspaces/${uid}/members/mem_you`);
+      batch.set(mRef, buildMemberDocPayload(uid, singleMember, 0, true));
 
       for (const item of localState.pantry) {
         const pRef = doc(db, `workspaces/${uid}/pantry/${sanitizeDocId(item.id)}`);
@@ -303,18 +315,39 @@ export async function ensureCloudWorkspaceInitialized(
       return;
     }
 
-    // Backfill members subcollection if workspace existed before member avatars were added
+    // Backfill or migrate untouched default seed (Lukas & Mia) to a single member matching the user's name
     const membersSnap = await getDocs(
       query(collection(db, `workspaces/${uid}/members`), where('ownerUid', '==', uid))
     );
     if (membersSnap.empty) {
       const batch = writeBatch(db);
-      const seedMembers = localState.members.length > 0 ? localState.members : createSeedState().members;
-      seedMembers.forEach((member, idx) => {
-        const mRef = doc(db, `workspaces/${uid}/members/${sanitizeDocId(member.id)}`);
-        batch.set(mRef, buildMemberDocPayload(uid, member, member.orderIndex ?? idx, true));
-      });
+      const mRef = doc(db, `workspaces/${uid}/members/mem_you`);
+      batch.set(mRef, buildMemberDocPayload(uid, singleMember, 0, true));
       await batch.commit();
+    } else if (membersSnap.size === 2 && resolvedName !== 'Lukas') {
+      const byId = new Map(membersSnap.docs.map((d) => [d.id, d]));
+      const youDoc = byId.get('mem_you');
+      const partnerDoc = byId.get('mem_partner');
+      if (
+        youDoc &&
+        partnerDoc &&
+        youDoc.data().name === 'Lukas' &&
+        partnerDoc.data().name === 'Mia'
+      ) {
+        const batch = writeBatch(db);
+        batch.update(youDoc.ref, {
+          name: singleMember.name,
+          initials: singleMember.initials,
+          updatedAt: serverTimestamp(),
+        });
+        batch.delete(partnerDoc.ref);
+        batch.update(wsRef, {
+          primaryMemberName: resolvedName,
+          partnerMemberName: 'Partner',
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      }
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `workspaces/${uid}`);

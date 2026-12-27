@@ -8,6 +8,10 @@ import {
   type ChatContextPayload,
   type ChatHistoryItem,
 } from './src/utils/bobChatFallback.ts';
+import {
+  fallbackNameFromEmail,
+  sanitizeInferredName,
+} from './src/utils/nameFromEmail.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -613,6 +617,70 @@ async function createApp() {
       });
     } catch (err) {
       handleAiError(res, err, 'answer question');
+    }
+  });
+
+  // 6. Infer default household member name from email address using Bob AI
+  app.post('/api/ai/infer-name', async (req: Request, res: Response) => {
+    try {
+      const { email, displayName } = req.body as {
+        email?: string;
+        displayName?: string;
+      };
+
+      const cleanEmail = typeof email === 'string' ? email.trim() : '';
+      const cleanDisplayName = typeof displayName === 'string' ? displayName.trim() : '';
+
+      if (!cleanEmail && !cleanDisplayName) {
+        res.status(400).json({ error: 'Email or displayName is required.' });
+        return;
+      }
+
+      const fallback = fallbackNameFromEmail(cleanEmail, cleanDisplayName);
+      if (!isAiConfigured()) {
+        res.json({ name: fallback, source: 'fallback' });
+        return;
+      }
+
+      try {
+        const ai = getAiClient();
+        const response = await generateWithRetry((model) =>
+          ai.models.generateContent({
+            model,
+            contents: [
+              `Email address: "${cleanEmail}"`,
+              cleanDisplayName ? `Display name: "${cleanDisplayName}"` : '',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            config: {
+              systemInstruction:
+                'You extract a person’s friendly default first name (or short display name, 1-2 words max) from their email address. ' +
+                'Examples: "gabriel.martin@gmail.com" -> "Gabriel", "g.martin@ethz.ch" -> "G. Martin", "lukas94@bluewin.ch" -> "Lukas", "annamaria@gmx.ch" -> "Anna-Maria", "info@studio.ch" -> "Studio". ' +
+                'Return JSON with a single field "name". Never return an email address.',
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                },
+                required: ['name'],
+              },
+            },
+          })
+        );
+
+        const parsed = JSON.parse((response.text ?? '{}').trim()) as { name?: string };
+        const name = sanitizeInferredName(parsed.name, fallback);
+        res.json({ name, source: 'gemini' });
+        return;
+      } catch (aiErr) {
+        console.warn('[Bob AI Infer Name] Gemini unavailable, using fallback:', aiErr);
+      }
+
+      res.json({ name: fallback, source: 'fallback' });
+    } catch (err) {
+      handleAiError(res, err, 'infer default name');
     }
   });
 
