@@ -15,9 +15,7 @@ import {
   Mail,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
-  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
@@ -39,7 +37,6 @@ import {
 } from '../utils/memberSecurity';
 import {
   formatFirebaseAuthError,
-  resendVerificationEmail,
   signInWithEmail,
   signInWithGooglePopup,
   signOutAccount,
@@ -73,7 +70,6 @@ interface HouseholdViewProps {
   ) => Promise<void> | void;
   onClearFamilyMessages: () => Promise<void> | void;
   onResetDemo: () => void;
-  onRefreshAuthUser: () => Promise<void>;
 }
 
 const ROLE_PRESETS = ['You', 'Partner', 'Roommate', 'Family', 'Guest'];
@@ -93,7 +89,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
   onSendFamilyMessage,
   onClearFamilyMessages,
   onResetDemo,
-  onRefreshAuthUser,
 }) => {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -354,28 +349,9 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
       if (authMode === 'signin') {
         await signInWithEmail(email, password);
       } else {
-        const user = await signUpWithEmail(email, password, displayName);
-        if (!user.emailVerified) {
-          setAuthNotice(
-            'Account created! Check your inbox for a verification link so cloud sync can start across your devices.'
-          );
-        }
+        await signUpWithEmail(email, password, displayName);
       }
       setPassword('');
-    } catch (err) {
-      setAuthError(formatFirebaseAuthError(err).message);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleResendVerification = async () => {
-    if (!authUser) return;
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      await resendVerificationEmail(authUser);
-      setAuthNotice('Verification email sent! Click the link in your inbox, then tap "I verified".');
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err).message);
     } finally {
@@ -417,7 +393,7 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
                 {authUser
                   ? isCloudSynced
                     ? 'Live Multi-Device Sync Active'
-                    : 'Verify Email to Sync Across Devices'
+                    : 'Connecting Cloud Sync…'
                   : 'Sign In for Real-Time Multi-Device Sync'}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -460,34 +436,6 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>Checking account status…</span>
           </div>
-        ) : authUser && !authUser.emailVerified ? (
-          <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
-              <p className="text-xs text-amber-900 dark:text-amber-200">
-                Verify <strong>{authUser.email}</strong> via the link in your inbox to unlock real-time Firestore cloud sync. Local changes continue working now.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleResendVerification()}
-                disabled={authBusy}
-                className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-xs font-medium text-amber-900 dark:text-amber-200 cursor-pointer"
-              >
-                Resend link
-              </button>
-              <button
-                type="button"
-                onClick={() => void onRefreshAuthUser()}
-                disabled={authBusy}
-                className="min-h-[38px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>I verified</span>
-              </button>
-            </div>
-          </div>
         ) : !authUser ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
             {/* Google Sign-In */}
@@ -497,7 +445,7 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
                   Instant Google Sign-In
                 </p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  One tap to verify and sync your Swiss pantry, avatars, chat, and errands on phone and laptop.
+                  One tap to sign in and sync your Swiss pantry, avatars, chat, and errands on phone and laptop.
                 </p>
               </div>
               <button
@@ -605,7 +553,7 @@ export const HouseholdView: React.FC<HouseholdViewProps> = ({
               >
                 {authMode === 'signin'
                   ? 'Sign in with email'
-                  : 'Create account & send verification'}
+                  : 'Create account'}
               </button>
             </form>
           </div>

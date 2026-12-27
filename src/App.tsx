@@ -139,9 +139,8 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
-  const [authVersion, setAuthVersion] = useState(0);
 
-  const isCloudSynced = Boolean(authUser && authUser.emailVerified && cloudSynced);
+  const isCloudSynced = Boolean(authUser && cloudSynced);
 
   const activeMember =
     state.members.find((m) => m.id === state.activeMemberId) ?? state.members[0];
@@ -194,7 +193,7 @@ export default function App() {
       setAuthUser(user);
       setAuthReady(true);
 
-      if (!user || !user.emailVerified) {
+      if (!user) {
         setCloudSynced(false);
         return;
       }
@@ -289,7 +288,7 @@ export default function App() {
           onError: (err) => {
             setToast(
               err.message.includes('permission')
-                ? 'Cloud sync paused — verify your email or check permissions.'
+                ? 'Cloud sync paused — check permissions.'
                 : 'Cloud sync interrupted. Working locally.'
             );
           },
@@ -309,7 +308,7 @@ export default function App() {
       unsubAuth();
       if (unsubWorkspace) unsubWorkspace();
     };
-  }, [authVersion]);
+  }, []);
 
   // Auto-dismiss quiet toast
   useEffect(() => {
@@ -320,19 +319,7 @@ export default function App() {
 
   const showToast = (msg: string) => setToast(msg);
 
-  const cloudUid = authUser && authUser.emailVerified ? authUser.uid : null;
-
-  const handleRefreshAuthUser = async () => {
-    if (!auth.currentUser) return;
-    await auth.currentUser.reload();
-    setAuthUser(auth.currentUser);
-    setAuthVersion((v) => v + 1);
-    if (auth.currentUser.emailVerified) {
-      showToast('Email verified! Live multi-device sync is active.');
-    } else {
-      showToast('Not verified yet — check your inbox and click the verification link.');
-    }
-  };
+  const cloudUid = authUser ? authUser.uid : null;
 
   const updateWithTrip = (
     updater: (prev: BobWorkspaceState) => BobWorkspaceState
@@ -1133,7 +1120,6 @@ export default function App() {
                 showToast('Restored Swiss household demo data.');
               }
             }}
-            onRefreshAuthUser={handleRefreshAuthUser}
           />
         )}
       </main>

@@ -1,6 +1,5 @@
 import {
   createUserWithEmailAndPassword,
-  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -133,16 +132,7 @@ export async function signUpWithEmail(
       displayName: clampText(displayName, 60, 'You'),
     });
   }
-  try {
-    await sendEmailVerification(cred.user);
-  } catch {
-    // Non-fatal if mail quota throttled
-  }
   return cred.user;
-}
-
-export async function resendVerificationEmail(user: User): Promise<void> {
-  await sendEmailVerification(user);
 }
 
 export async function signOutAccount(): Promise<void> {
@@ -258,8 +248,6 @@ export async function ensureCloudWorkspaceInitialized(
   user: User,
   localState: BobWorkspaceState
 ): Promise<void> {
-  if (!user.emailVerified) return;
-
   const uid = sanitizeDocId(user.uid);
   const profileRef = doc(db, `users/${uid}/private/profile`);
   const wsRef = doc(db, `workspaces/${uid}`);

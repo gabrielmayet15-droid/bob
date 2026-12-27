@@ -16,8 +16,9 @@ test('Dirty Dozen security assertions are enforced in firestore.rules and bluepr
   // 1. Default deny catch-all at root
   assert.match(rules, /match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
 
-  // 2. Email verified check enforced
-  assert.match(rules, /request\.auth\.token\.email_verified == true/);
+  // 2. Signed-in check enforced (no email verification gate)
+  assert.match(rules, /function isSignedIn\(\) \{\s*return request\.auth != null;/);
+  assert.doesNotMatch(rules, /email_verified/);
 
   // 3. Master Gate get() check for subcollections
   assert.match(rules, /get\(\/databases\/\$\(database\)\/documents\/workspaces\/\$\(workspaceId\)\)\.data\.ownerUid == request\.auth\.uid/);
@@ -30,7 +31,7 @@ test('Dirty Dozen security assertions are enforced in firestore.rules and bluepr
   assert.match(rules, /incoming\(\)\.updatedAt == request\.time/);
 
   // 6. Query enforcer on list operations
-  assert.match(rules, /allow list: if isVerifiedUser\(\) && existing\(\)\.ownerUid == request\.auth\.uid;/);
+  assert.match(rules, /allow list: if isSignedIn\(\) && existing\(\)\.ownerUid == request\.auth\.uid;/);
 
   // 7. Strict key allowlists + affectedKeys().hasOnly() on updates
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(/);

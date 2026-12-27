@@ -3,6 +3,11 @@ import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  buildFallbackChatReply,
+  type ChatContextPayload,
+  type ChatHistoryItem,
+} from './src/utils/bobChatFallback.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,15 +17,19 @@ const MODEL = 'gemini-4-hydrogen';
 const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 
+function isAiConfigured(): boolean {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+}
+
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!isAiConfigured()) {
     throw new Error(
       'GEMINI_API_KEY is not configured. Add it in Settings > Secrets to enable Bob AI.'
     );
   }
   return new GoogleGenAI({
-    apiKey,
+    apiKey: process.env.GEMINI_API_KEY!.trim(),
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -184,7 +193,7 @@ async function createApp() {
   app.use(express.json({ limit: '16mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, hasKey: Boolean(process.env.GEMINI_API_KEY) });
+    res.json({ ok: true, hasKey: isAiConfigured() });
   });
 
   // 1. Multimodal Swiss Receipt Parser + Confidence Grading + Silent Shelf-Life Estimator
@@ -538,20 +547,35 @@ async function createApp() {
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
     try {
       const { messages, context } = req.body as {
-        messages?: Array<{ role: 'user' | 'assistant'; text: string }>;
-        context?: {
-          pantry?: Array<{ name: string; quantity: number; unit: string; daysLeft: number }>;
-          errands?: Array<{ title: string; place: string; timing: string }>;
-        } | null;
+        messages?: ChatHistoryItem[];
+        context?: ChatContextPayload | null;
       };
 
-      if (!Array.isArray(messages) || messages.length === 0) {
+      const sanitizedMessages = Array.isArray(messages)
+        ? messages.filter(
+            (m): m is ChatHistoryItem =>
+              Boolean(m) &&
+              (m.role === 'user' || m.role === 'assistant') &&
+              typeof m.text === 'string' &&
+              m.text.trim().length > 0
+          )
+        : [];
+
+      if (sanitizedMessages.length === 0) {
         res.status(400).json({ error: 'Please type a message for Bob.' });
         return;
       }
 
+      if (!isAiConfigured()) {
+        res.json({
+          reply: buildFallbackChatReply(sanitizedMessages, context),
+          source: 'fallback',
+        });
+        return;
+      }
+
       const ai = getAiClient();
-      const formattedHistory = messages.map((m) => ({
+      const formattedHistory = sanitizedMessages.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: m.text }],
       }));
@@ -560,25 +584,33 @@ async function createApp() {
         ? `\n\nOptional live household context (use ONLY if relevant to what the user asks):\nPantry: ${JSON.stringify(context.pantry ?? [])}\nOpen Errands: ${JSON.stringify(context.errands ?? [])}`
         : '';
 
-      const response = await generateWithRetry((model) =>
-        ai.models.generateContent({
-          model,
-          contents: formattedHistory,
-          config: {
-            systemInstruction:
-              `You are Bob — a brilliant, warm, friendly AI assistant capable of answering EVERY single question in the whole universe (science, cosmos, history, coding, math, philosophy, language, travel, cooking, Swiss everyday life, and more). ` +
-              `Speak clearly, concisely, and helpfully with clean structure (short paragraphs or crisp bullet points where useful). Never pretend to run external actions you didn't perform.` +
-              contextNote,
-          },
-        })
-      );
+      try {
+        const response = await generateWithRetry((model) =>
+          ai.models.generateContent({
+            model,
+            contents: formattedHistory,
+            config: {
+              systemInstruction:
+                `You are Bob — a brilliant, warm, friendly AI assistant capable of answering EVERY single question in the whole universe (science, cosmos, history, coding, math, philosophy, language, travel, cooking, Swiss everyday life, and more). ` +
+                `Speak clearly, concisely, and helpfully with clean structure (short paragraphs or crisp bullet points where useful). Never pretend to run external actions you didn't perform.` +
+                contextNote,
+            },
+          })
+        );
 
-      const reply = (response.text ?? '').trim();
-      if (!reply) {
-        res.status(502).json({ error: 'Bob returned an empty response. Please try again.' });
-        return;
+        const reply = (response.text ?? '').trim();
+        if (reply) {
+          res.json({ reply, source: 'gemini' });
+          return;
+        }
+      } catch (aiErr) {
+        console.warn('[Bob AI Chat] Gemini unavailable, using fallback:', aiErr);
       }
-      res.json({ reply });
+
+      res.json({
+        reply: buildFallbackChatReply(sanitizedMessages, context),
+        source: 'fallback',
+      });
     } catch (err) {
       handleAiError(res, err, 'answer question');
     }
